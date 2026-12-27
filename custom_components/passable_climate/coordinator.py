@@ -433,6 +433,18 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             _LOGGER.warning("Could not restore compliance ledger: %s", err)
 
+    def _reset_zone_daily_runtime_if_new_day(self, zt: dict[str, Any], today_str: str) -> bool:
+        """Reset daily runtime counters when local calendar date rolls over. Returns True if reset."""
+        if zt.get("today_date") == today_str:
+            return False
+        was_initialized = bool(zt.get("today_date"))
+        if was_initialized:
+            zt["heating_today"] = 0.0
+            zt["cooling_today"] = 0.0
+            zt["fan_today"] = 0.0
+        zt["today_date"] = today_str
+        return was_initialized
+
     def _weather_units(self, weather_ent: str) -> tuple[str, str]:
         """Reads temperature and wind speed units for a weather entity."""
         st = self.hass.states.get(weather_ent)
@@ -1071,12 +1083,7 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             eval_rate = round(tstat_rate, 2) if abs(tstat_rate) > 0.05 else ft_rate
 
             zt = self.telemetry_state[z_key]
-            if zt.get("today_date") != today_str:
-                if zt.get("today_date"):
-                    zt["heating_today"] = 0.0
-                    zt["cooling_today"] = 0.0
-                    zt["fan_today"] = 0.0
-                zt["today_date"] = today_str
+            self._reset_zone_daily_runtime_if_new_day(zt, today_str)
 
             prev_action = str(zt.get("last_action", "idle"))
             is_active_now = hvac_action in ("heating", "cooling")
@@ -1501,7 +1508,11 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def async_setup_listeners(self) -> None:
         """Sets up reactive state listeners on window contact sensors, occupancy, helpers, and 60s telemetry tick."""
-        from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+        from homeassistant.helpers.event import (
+            async_track_state_change_event,
+            async_track_time_change,
+            async_track_time_interval,
+        )
 
         entities_to_track: list[str] = []
         zones_config = self.entry_data.get(CONF_ZONES, {})
@@ -1569,6 +1580,22 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass,
             self._async_update_telemetry,
             datetime.timedelta(seconds=60),
+        )
+
+        # Reset daily runtime counters right at local midnight (00:00:00) so yesterday's final total
+        # does not bleed into the next day's recorder bucket.
+        async def _handle_midnight_reset(_now: datetime.datetime) -> None:
+            today_str = dt_util.now().strftime("%Y-%m-%d")
+            any_reset = False
+            for zt in self.telemetry_state.values():
+                if isinstance(zt, dict) and self._reset_zone_daily_runtime_if_new_day(zt, today_str):
+                    any_reset = True
+            if any_reset:
+                self._telemetry_store.async_delay_save(lambda: self.telemetry_state, 5)
+                self.async_update_listeners()
+
+        self._unsub_midnight = async_track_time_change(
+            self.hass, _handle_midnight_reset, hour=0, minute=0, second=0
         )
 
         # Reactive listener for manual circulation toggle switches
@@ -1646,6 +1673,9 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if hasattr(self, "_unsub_telemetry") and self._unsub_telemetry:
             self._unsub_telemetry()
             self._unsub_telemetry = None
+        if hasattr(self, "_unsub_midnight") and self._unsub_midnight:
+            self._unsub_midnight()
+            self._unsub_midnight = None
         if hasattr(self, "_unsub_circ") and self._unsub_circ:
             self._unsub_circ()
             self._unsub_circ = None

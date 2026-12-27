@@ -542,6 +542,46 @@ class TestCoordinatorTelemetryAndOccupancy(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(partial_payload["plan"], expected_avg)
         self.assertEqual(partial_payload["zones"], {"upstairs": up_history})
 
+    def test_daily_runtime_sensor_state_class_total_increasing(self):
+        """PassableDailyRuntimeSensor must use TOTAL_INCREASING for reset-aware recorder stats."""
+        from homeassistant.components.sensor import SensorStateClass
+        from custom_components.passable_climate.sensor import PassableDailyRuntimeSensor
+
+        for mode in ("heating", "cooling", "fan"):
+            sensor = PassableDailyRuntimeSensor(self.coordinator, self.entry, "upstairs", "Upstairs", mode)
+            self.assertIs(sensor._attr_state_class, SensorStateClass.TOTAL_INCREASING)
+
+    def test_reset_zone_daily_runtime_if_new_day(self):
+        """Daily runtime reset must initialize without wiping, reset on date rollover, and be idempotent."""
+        zt = {
+            "today_date": "",
+            "heating_today": 1.25,
+            "cooling_today": 0.5,
+            "fan_today": 0.25,
+        }
+        # First initialization sets today_date without wiping pre-existing values
+        self.assertFalse(self.coordinator._reset_zone_daily_runtime_if_new_day(zt, "2026-12-23"))
+        self.assertEqual(zt["today_date"], "2026-12-23")
+        self.assertEqual(zt["heating_today"], 1.25)
+        self.assertEqual(zt["cooling_today"], 0.5)
+        self.assertEqual(zt["fan_today"], 0.25)
+
+        # Idempotent on same day
+        self.assertFalse(self.coordinator._reset_zone_daily_runtime_if_new_day(zt, "2026-12-23"))
+        self.assertEqual(zt["heating_today"], 1.25)
+
+        # Date rollover zeroes all daily runtime counters
+        self.assertTrue(self.coordinator._reset_zone_daily_runtime_if_new_day(zt, "2026-12-24"))
+        self.assertEqual(zt["today_date"], "2026-12-24")
+        self.assertEqual(zt["heating_today"], 0.0)
+        self.assertEqual(zt["cooling_today"], 0.0)
+        self.assertEqual(zt["fan_today"], 0.0)
+
+        # Subsequent same-day call preserves newly accumulated runtime
+        zt["heating_today"] = 0.75
+        self.assertFalse(self.coordinator._reset_zone_daily_runtime_if_new_day(zt, "2026-12-24"))
+        self.assertEqual(zt["heating_today"], 0.75)
+
 
 if __name__ == "__main__":
     unittest.main()

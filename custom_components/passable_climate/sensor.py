@@ -828,7 +828,7 @@ class PassableFilterRuntimeSensor(CoordinatorEntity[SmartClimateCoordinator], Se
 class PassableDailyRuntimeSensor(CoordinatorEntity[SmartClimateCoordinator], SensorEntity):
     """Tracks daily HVAC heating, cooling, or fan runtime in hours for passable-hvac-card."""
 
-    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_state_class = SensorStateClass.TOTAL_INCREASING
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = "h"
 
