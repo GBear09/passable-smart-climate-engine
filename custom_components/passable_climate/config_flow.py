@@ -58,6 +58,8 @@ from .const import (
     CONF_OPEN_TEMP_MARGIN,
     CONF_OPEN_WINDOWS_SENSOR,
     CONF_PARENT_BEDTIME,
+    CONF_PAUSE_CIRCULATION_ON_OUTAGE,
+    CONF_POWER_GRID_ENTITY,
     CONF_PREDICT_HEAT_BOOLEAN,
     CONF_PREDICTION_MESSAGE_TEXT,
     CONF_PREEMPTIVE_ECO_MODE,
@@ -98,6 +100,8 @@ from .const import (
     DEFAULT_MAX_PRECIPITATION_PROBABILITY,
     DEFAULT_MIN_ENTHALPY_DELTA,
     DEFAULT_MORNING_START,
+    DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE,
+    DEFAULT_POWER_GRID_ENTITY,
     DEFAULT_OPEN_DWELL_MINUTES,
     DEFAULT_OPEN_TEMP_MARGIN,
     DEFAULT_PARENT_BEDTIME,
@@ -662,6 +666,16 @@ class SmartClimateOptionsFlowHandler(config_entries.OptionsFlow):
                 ),
                 vol.Required(CONF_CIRC_COOLDOWN_MINUTES, default=opts.get(CONF_CIRC_COOLDOWN_MINUTES, DEFAULT_CIRC_COOLDOWN_MINUTES)): selector.NumberSelector(
                     selector.NumberSelectorConfig(min=5, max=120, step=5, unit_of_measurement="min")
+                ),
+                vol.Required(
+                    CONF_PAUSE_CIRCULATION_ON_OUTAGE,
+                    default=opts.get(CONF_PAUSE_CIRCULATION_ON_OUTAGE, DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE),
+                ): selector.BooleanSelector(),
+                vol.Optional(
+                    CONF_POWER_GRID_ENTITY,
+                    default=opts.get(CONF_POWER_GRID_ENTITY, DEFAULT_POWER_GRID_ENTITY),
+                ): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor"])
                 ),
             }
         )

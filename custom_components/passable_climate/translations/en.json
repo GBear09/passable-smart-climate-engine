@@ -162,7 +162,9 @@
           "circulation_max_minutes": "Maximum Run Time (Minutes)",
           "circulation_stall_margin": "Stall Detection Margin (°F)",
           "circulation_lockout_hours": "Post-Stall Lockout Duration (Hours)",
-          "circulation_cooldown_minutes": "Post-Target Cooldown Duration (Minutes)"
+          "circulation_cooldown_minutes": "Post-Target Cooldown Duration (Minutes)",
+          "pause_circulation_on_outage": "Pause Circulation During Grid Outage",
+          "power_grid_entity": "Power Grid Status Entity"
         },
         "data_description": {
           "upstairs_circ_enabled": "Automates HVAC fan circulation between Upstairs and Attic when thermal conditions are favorable. Requires attic temperature sensor.",
@@ -172,7 +174,9 @@
           "circulation_max_minutes": "Maximum continuous run time for a single circulation cycle. Default: 120 min. Higher (150-180 min): Allows extended circulation during long heatwaves. Lower (60-90 min): Prevents running if reservoir temperatures equalize.",
           "circulation_stall_margin": "Thermal effectiveness check. After 20 minutes, if temperature change lags behind building model by this margin, cycle is flagged as stalled. Default: 0.2°F. Higher (0.3-0.4°F): Stricter; quickly stops ineffective circulation. Lower (0.1°F): More patient with heavy thermal mass.",
           "circulation_lockout_hours": "Cooldown lockout period after a stalled run or maximum runtime, allowing the thermal reservoir to recharge. Default: 1 hour. Higher (2-3 hrs): Gives attic/basement more time to re-establish thermal separation. Lower (1 hr): Retries circulation sooner.",
-          "circulation_cooldown_minutes": "Minimum rest period after reaching target temperature before starting another circulation cycle. Default: 30 min."
+          "circulation_cooldown_minutes": "Minimum rest period after reaching target temperature before starting another circulation cycle. Default: 30 min.",
+          "pause_circulation_on_outage": "When enabled, convective circulation fans are paused and turned back to Auto during power grid outages to extend battery backup runtime.",
+          "power_grid_entity": "Binary sensor or sensor reporting grid power status (e.g., binary_sensor.power_grid_status)."
         }
       }
     }

@@ -80,6 +80,31 @@ CONF_CIRC_MAX_MINUTES = "circulation_max_minutes"
 CONF_CIRC_STALL_MARGIN = "circulation_stall_margin"
 CONF_CIRC_LOCKOUT_HOURS = "circulation_lockout_hours"
 CONF_CIRC_COOLDOWN_MINUTES = "circulation_cooldown_minutes"
+CONF_POWER_GRID_ENTITY = "power_grid_entity"
+CONF_PAUSE_CIRCULATION_ON_OUTAGE = "pause_circulation_on_outage"
+
+DEFAULT_POWER_GRID_ENTITY = "binary_sensor.power_grid_status"
+DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE = True
+OUTAGE_OFFLINE_STATES = (
+    "off",
+    "false",
+    "0",
+    "offline",
+    "outage",
+    "islanded",
+    "off_grid",
+    "off-grid",
+    "off_grid_unintentional",
+    "off_grid_intentional",
+    "down",
+    "disconnected",
+    "grid_down",
+    "dsm_grid_down",
+    "dsm_off_grid",
+    "panel_off_grid",
+    "panel_backup",
+    "backup",
+)
 
 # Defaults - Sensors & Entities
 DEFAULT_WEATHER_ENTITY = "weather.home"

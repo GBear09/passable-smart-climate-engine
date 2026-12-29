@@ -63,6 +63,8 @@ from .const import (
     CONF_OPEN_TEMP_MARGIN,
     CONF_OPEN_WINDOWS_SENSOR,
     CONF_PARENT_BEDTIME,
+    CONF_PAUSE_CIRCULATION_ON_OUTAGE,
+    CONF_POWER_GRID_ENTITY,
     CONF_PREDICT_HEAT_BOOLEAN,
     CONF_PREDICTION_MESSAGE_TEXT,
     CONF_PREEMPTIVE_ECO_MODE,
@@ -106,6 +108,8 @@ from .const import (
     DEFAULT_OPEN_DWELL_MINUTES,
     DEFAULT_OPEN_TEMP_MARGIN,
     DEFAULT_PARENT_BEDTIME,
+    DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE,
+    DEFAULT_POWER_GRID_ENTITY,
     DEFAULT_PREDICT_HEAT_BOOLEAN,
     DEFAULT_PREDICTION_MESSAGE_TEXT,
     DEFAULT_PREEMPTIVE_ECO_MODE,
@@ -135,6 +139,7 @@ from .const import (
     METRIC_TEMP_COOL,
     METRIC_TEMP_HEAT,
     METRIC_TEMP_OPEN,
+    OUTAGE_OFFLINE_STATES,
     RECONNECT_BLIP_GRACE_SECONDS,
     STORAGE_KEY_COMPLIANCE,
     ZONE_MLR_RATE_SPECS,
@@ -1720,6 +1725,25 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return default
         return st.state
 
+    def _is_grid_offline(self) -> bool:
+        """Return True only when the configured grid status entity explicitly reports offline."""
+        grid_ent = self.options.get(
+            CONF_POWER_GRID_ENTITY,
+            self.entry_data.get(CONF_POWER_GRID_ENTITY, DEFAULT_POWER_GRID_ENTITY),
+        )
+        if not grid_ent:
+            return False
+        grid_ent_str = str(grid_ent).strip()
+        if not grid_ent_str or grid_ent_str.lower() == "none":
+            return False
+        raw = self._get_val(grid_ent_str, None)
+        if raw is None:
+            return False
+        norm = str(raw).strip().lower()
+        if norm in ("", "unknown", "unavailable", "none"):
+            return False
+        return norm in OUTAGE_OFFLINE_STATES
+
     def _get_attr(self, entity_id: str | None, attr: str, default: Any = None) -> Any:
         if not entity_id:
             return default
@@ -2253,7 +2277,37 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         source_temp = None
                     fan_is_active = (self._get_val(active_bool_ent, "off") == "on")
 
-                    if source_temp is not None:
+                    pause_on_outage = bool(
+                        self.options.get(
+                            CONF_PAUSE_CIRCULATION_ON_OUTAGE,
+                            DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE,
+                        )
+                    )
+                    if pause_on_outage and self._is_grid_offline():
+                        if fan_is_active:
+                            _LOGGER.info(
+                                "Passable Smart Climate: Grid outage detected; shutting off circulation fan for %s.",
+                                z_name,
+                            )
+                            mem = self.circulation_manager.get_zone_memory(z_key)
+                            mem["start_time"] = None
+                            mem["start_temp"] = None
+                            mem["mode"] = None
+                            self._learning_store.async_delay_save(
+                                self.circulation_manager.export_learning_data, 5
+                            )
+                            if active_bool_ent:
+                                await self._async_command_bool(active_bool_ent, False)
+                            if eco_bool_ent:
+                                await self._async_command_bool(eco_bool_ent, False)
+                            if climate_ent and self.actuation_enabled:
+                                await self.hass.services.async_call(
+                                    "climate",
+                                    "set_fan_mode",
+                                    {"entity_id": climate_ent, "fan_mode": "auto"},
+                                    blocking=True,
+                                )
+                    elif source_temp is not None:
                         cooldown_mins = float(self.options.get(CONF_CIRC_COOLDOWN_MINUTES, DEFAULT_CIRC_COOLDOWN_MINUTES))
                         circ_action, lockout = self.circulation_manager.evaluate_circulation(
                             z_key=z_key,
