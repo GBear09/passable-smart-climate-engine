@@ -14,7 +14,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_ZONES, DOMAIN
+from .const import CONF_ZONES, DOMAIN, OUTAGE_ACTIVE_BINARY_SENSOR_ENTITY_ID
 from .coordinator import SmartClimateCoordinator
 
 async def async_setup_entry(
@@ -27,6 +27,7 @@ async def async_setup_entry(
 
     entities: list[BinarySensorEntity] = [
         PassableHazardVetoBinarySensor(coordinator, entry),
+        PassableClimateGridOutageActiveBinarySensor(coordinator, entry),
     ]
 
     zones = entry.data.get(CONF_ZONES, {})
@@ -94,3 +95,41 @@ class PassableFreeCoolingBinarySensor(CoordinatorEntity[SmartClimateCoordinator]
         if plan:
             return plan.recommended_state == "Open Windows"
         return False
+
+
+class PassableClimateGridOutageActiveBinarySensor(
+    CoordinatorEntity[SmartClimateCoordinator], BinarySensorEntity
+):
+    """Indicates whether 3-tier Grid Outage Conservation is currently overriding HVAC."""
+
+    def __init__(self, coordinator: SmartClimateCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"passable_climate_{entry.entry_id}_grid_outage_active"
+        self.entity_id = OUTAGE_ACTIVE_BINARY_SENSOR_ENTITY_ID
+        self._attr_name = "Grid Outage Active"
+
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry.entry_id}_hub")},
+            name="Passable Smart Climate Hub",
+            manufacturer="Passable Systems",
+            model="Smart Climate Engine Hub",
+        )
+
+    @property
+    def is_on(self) -> bool:
+        return self.coordinator.is_outage_active
+
+    @property
+    def icon(self) -> str:
+        if self.coordinator.is_outage_active:
+            tier = self.coordinator._outage_tier
+            if tier == "critical":
+                return "mdi:battery-alert"
+            if tier == "solar_boost":
+                return "mdi:solar-power-variant"
+            return "mdi:transmission-tower-off"
+        return "mdi:transmission-tower"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return self.coordinator.get_outage_snapshot()

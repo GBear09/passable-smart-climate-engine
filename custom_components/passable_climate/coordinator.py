@@ -62,6 +62,24 @@ from .const import (
     CONF_OPEN_DWELL_MINUTES,
     CONF_OPEN_TEMP_MARGIN,
     CONF_OPEN_WINDOWS_SENSOR,
+    CONF_OUTAGE_BATTERY_SOC_ENTITY,
+    CONF_OUTAGE_CRITICAL_DISABLE_COOL,
+    CONF_OUTAGE_CRITICAL_ENABLED,
+    CONF_OUTAGE_CRITICAL_HEAT_TEMP,
+    CONF_OUTAGE_CRITICAL_SOC_PCT,
+    CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER,
+    CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN,
+    CONF_OUTAGE_ECO_COOL_TEMP,
+    CONF_OUTAGE_ECO_HEAT_TEMP,
+    CONF_OUTAGE_ENABLED,
+    CONF_OUTAGE_SOC_HYSTERESIS_PCT,
+    CONF_OUTAGE_SOLAR_BOOST_ENABLED,
+    CONF_OUTAGE_SOLAR_BOOST_HEAT_TEMP,
+    CONF_OUTAGE_SOLAR_BOOST_MIN_KW,
+    CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT,
+    CONF_OUTAGE_SUPPRESS_OVERSHOOT,
+    CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER,
+    CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN,
     CONF_PARENT_BEDTIME,
     CONF_PAUSE_CIRCULATION_ON_OUTAGE,
     CONF_POWER_GRID_ENTITY,
@@ -107,6 +125,24 @@ from .const import (
     DEFAULT_MORNING_START,
     DEFAULT_OPEN_DWELL_MINUTES,
     DEFAULT_OPEN_TEMP_MARGIN,
+    DEFAULT_OUTAGE_BATTERY_SOC_ENTITY,
+    DEFAULT_OUTAGE_CRITICAL_DISABLE_COOL,
+    DEFAULT_OUTAGE_CRITICAL_ENABLED,
+    DEFAULT_OUTAGE_CRITICAL_HEAT_TEMP,
+    DEFAULT_OUTAGE_CRITICAL_SOC_PCT,
+    DEFAULT_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER,
+    DEFAULT_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN,
+    DEFAULT_OUTAGE_ECO_COOL_TEMP,
+    DEFAULT_OUTAGE_ECO_HEAT_TEMP,
+    DEFAULT_OUTAGE_ENABLED,
+    DEFAULT_OUTAGE_SOC_HYSTERESIS_PCT,
+    DEFAULT_OUTAGE_SOLAR_BOOST_ENABLED,
+    DEFAULT_OUTAGE_SOLAR_BOOST_HEAT_TEMP,
+    DEFAULT_OUTAGE_SOLAR_BOOST_MIN_KW,
+    DEFAULT_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT,
+    DEFAULT_OUTAGE_SUPPRESS_OVERSHOOT,
+    DEFAULT_OUTAGE_UPSTAIRS_CONDENSER_BREAKER,
+    DEFAULT_OUTAGE_UPSTAIRS_ECO_BOOLEAN,
     DEFAULT_PARENT_BEDTIME,
     DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE,
     DEFAULT_POWER_GRID_ENTITY,
@@ -339,6 +375,11 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.recommended_sleep_offset_f: float = 0.0
         self.compliance_summary: str = "No open-window recommendations in the last 14 days"
         self.learned_open_windows_fraction: float = 1.0
+        self._outage_tier: str = "inactive"
+        self._was_grid_offline: bool = False
+        self._was_outage_active: bool = False
+        self._skip_next_reload: bool = False
+        self._last_outage_snapshot: dict[str, Any] = {}
         self.zone_fault_tolerant_rates: dict[str, float] = {
             "upstairs": 0.0,
             "downstairs": 0.0,
@@ -1563,15 +1604,32 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if offset_ent and isinstance(offset_ent, str) and "." in offset_ent and offset_ent not in entities_to_track:
             entities_to_track.append(offset_ent)
 
+        # Track grid status, battery SoC, and SPAN AC condenser breakers for live outage response
+        for outage_ent in (
+            self.options.get(CONF_POWER_GRID_ENTITY, self.entry_data.get(CONF_POWER_GRID_ENTITY, DEFAULT_POWER_GRID_ENTITY)),
+            self.options.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, self.entry_data.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, DEFAULT_OUTAGE_BATTERY_SOC_ENTITY)),
+            self.options.get(CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER, DEFAULT_OUTAGE_UPSTAIRS_CONDENSER_BREAKER),
+            self.options.get(CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER, DEFAULT_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER),
+        ):
+            if outage_ent and isinstance(outage_ent, str) and "." in outage_ent and outage_ent not in entities_to_track:
+                entities_to_track.append(outage_ent)
+
         if entities_to_track:
             async def _handle_tracked_state_change(event: Any) -> None:
                 old_state = event.data.get("old_state")
                 new_state = event.data.get("new_state")
                 if not new_state or (old_state and old_state.state == new_state.state):
                     return
+                changed_entity_id = event.data.get("entity_id")
+                soc_ent = self.options.get(
+                    CONF_OUTAGE_BATTERY_SOC_ENTITY,
+                    self.entry_data.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, DEFAULT_OUTAGE_BATTERY_SOC_ENTITY),
+                )
+                if changed_entity_id == soc_ent and not self._is_grid_offline():
+                    return
                 _LOGGER.debug(
                     "Reactive trigger from tracked entity %s; refreshing climate plan.",
-                    event.data.get("entity_id"),
+                    changed_entity_id,
                 )
                 await self._async_update_telemetry()
                 await self.async_request_refresh()
@@ -1725,24 +1783,272 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return default
         return st.state
 
+    @property
+    def outage_enabled(self) -> bool:
+        """Return True when native 3-tier Grid Outage Conservation is enabled."""
+        return bool(
+            self.options.get(
+                CONF_OUTAGE_ENABLED,
+                self.entry_data.get(CONF_OUTAGE_ENABLED, DEFAULT_OUTAGE_ENABLED),
+            )
+        )
+
+    @property
+    def is_outage_active(self) -> bool:
+        """Return True when Grid Outage Conservation is enabled and grid is offline."""
+        return self.outage_enabled and self._outage_tier != "inactive"
+
+    def _is_grid_state_transient_unverified(self, state_obj: Any) -> bool:
+        """Return True if Bayesian grid sensor reports 'on' with 0 active observations
+        solely because all underlying source sensors are unknown/unavailable.
+        """
+        if state_obj is None or getattr(state_obj, "state", None) is None:
+            return False
+        if str(state_obj.state).strip().lower() != "on":
+            return False
+        attrs = getattr(state_obj, "attributes", None) or {}
+        if "observations" not in attrs:
+            return False
+        if len(attrs.get("occurred_observation_entities") or []) > 0:
+            return False
+        observations = attrs.get("observations") or []
+        if not observations:
+            return False
+        seen_any = False
+        for obs in observations:
+            if not isinstance(obs, dict):
+                continue
+            obs_eid = obs.get("entity_id")
+            if not obs_eid:
+                continue
+            seen_any = True
+            obs_st = self.hass.states.get(obs_eid)
+            if obs_st is not None and obs_st.state is not None:
+                norm = str(obs_st.state).strip().lower()
+                if norm not in ("", "unknown", "unavailable", "none"):
+                    return False
+        return seen_any
+
     def _is_grid_offline(self) -> bool:
-        """Return True only when the configured grid status entity explicitly reports offline."""
+        """Return True only when the configured grid status entity explicitly reports offline.
+
+        Preserves active offline state across transient Bayesian 'on' blips where all
+        underlying source sensors are simultaneously unknown/unavailable.
+        """
         grid_ent = self.options.get(
             CONF_POWER_GRID_ENTITY,
             self.entry_data.get(CONF_POWER_GRID_ENTITY, DEFAULT_POWER_GRID_ENTITY),
         )
         if not grid_ent:
+            self._was_grid_offline = False
             return False
         grid_ent_str = str(grid_ent).strip()
         if not grid_ent_str or grid_ent_str.lower() == "none":
+            self._was_grid_offline = False
             return False
-        raw = self._get_val(grid_ent_str, None)
-        if raw is None:
-            return False
-        norm = str(raw).strip().lower()
+        st = self.hass.states.get(grid_ent_str)
+        if st is None or st.state is None:
+            return self._was_grid_offline
+        norm = str(st.state).strip().lower()
         if norm in ("", "unknown", "unavailable", "none"):
-            return False
-        return norm in OUTAGE_OFFLINE_STATES
+            return self._was_grid_offline
+        if self._is_grid_state_transient_unverified(st):
+            return self._was_grid_offline
+        is_off = norm in OUTAGE_OFFLINE_STATES
+        self._was_grid_offline = is_off
+        return is_off
+
+    def _read_battery_soc_pct(self) -> float | None:
+        """Return live battery SoC percentage (0..100) or None if unavailable."""
+        soc_ent = str(
+            self.options.get(
+                CONF_OUTAGE_BATTERY_SOC_ENTITY,
+                self.entry_data.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, DEFAULT_OUTAGE_BATTERY_SOC_ENTITY),
+            )
+            or ""
+        ).strip()
+        if not soc_ent or soc_ent.lower() == "none":
+            return None
+        val = self._read_float(soc_ent, lo=0.0, hi=100.0)
+        return round(val, 1) if val is not None else None
+
+    def _read_solar_power_kw(self) -> float | None:
+        """Return live solar power in kW or None if unavailable."""
+        solar_ent = self.options.get(
+            CONF_SOLAR_POWER_ENTITY,
+            self.entry_data.get(CONF_SOLAR_POWER_ENTITY, DEFAULT_SOLAR_POWER_ENTITY),
+        )
+        pw = self._power_w(solar_ent) if solar_ent else None
+        return round(pw / 1000.0, 2) if pw is not None else None
+
+    def get_outage_snapshot(self) -> dict[str, Any]:
+        """Return complete JSON-serializable outage status and configuration snapshot."""
+        grid_ent = str(
+            self.options.get(
+                CONF_POWER_GRID_ENTITY,
+                self.entry_data.get(CONF_POWER_GRID_ENTITY, DEFAULT_POWER_GRID_ENTITY),
+            )
+            or ""
+        ).strip()
+        grid_st_obj = self.hass.states.get(grid_ent) if grid_ent else None
+        grid_state = str(grid_st_obj.state) if (grid_st_obj and grid_st_obj.state is not None) else "unknown"
+        grid_offline = self._is_grid_offline()
+        enabled = self.outage_enabled
+        soc = self._read_battery_soc_pct()
+        solar_kw = self._read_solar_power_kw()
+
+        eco_heat = float(self.options.get(CONF_OUTAGE_ECO_HEAT_TEMP, DEFAULT_OUTAGE_ECO_HEAT_TEMP))
+        eco_cool = float(self.options.get(CONF_OUTAGE_ECO_COOL_TEMP, DEFAULT_OUTAGE_ECO_COOL_TEMP))
+        crit_enabled = bool(self.options.get(CONF_OUTAGE_CRITICAL_ENABLED, DEFAULT_OUTAGE_CRITICAL_ENABLED))
+        crit_soc = int(self.options.get(CONF_OUTAGE_CRITICAL_SOC_PCT, DEFAULT_OUTAGE_CRITICAL_SOC_PCT))
+        crit_heat = float(self.options.get(CONF_OUTAGE_CRITICAL_HEAT_TEMP, DEFAULT_OUTAGE_CRITICAL_HEAT_TEMP))
+        crit_no_cool = bool(self.options.get(CONF_OUTAGE_CRITICAL_DISABLE_COOL, DEFAULT_OUTAGE_CRITICAL_DISABLE_COOL))
+        hyst = int(self.options.get(CONF_OUTAGE_SOC_HYSTERESIS_PCT, DEFAULT_OUTAGE_SOC_HYSTERESIS_PCT))
+        boost_enabled = bool(self.options.get(CONF_OUTAGE_SOLAR_BOOST_ENABLED, DEFAULT_OUTAGE_SOLAR_BOOST_ENABLED))
+        boost_soc = int(self.options.get(CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT, DEFAULT_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT))
+        boost_kw = float(self.options.get(CONF_OUTAGE_SOLAR_BOOST_MIN_KW, DEFAULT_OUTAGE_SOLAR_BOOST_MIN_KW))
+        boost_heat = float(self.options.get(CONF_OUTAGE_SOLAR_BOOST_HEAT_TEMP, DEFAULT_OUTAGE_SOLAR_BOOST_HEAT_TEMP))
+        pause_circ = bool(self.options.get(CONF_PAUSE_CIRCULATION_ON_OUTAGE, DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE))
+        suppress_overshoot = bool(self.options.get(CONF_OUTAGE_SUPPRESS_OVERSHOOT, DEFAULT_OUTAGE_SUPPRESS_OVERSHOOT))
+        up_eco_bool = str(self.options.get(CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN, DEFAULT_OUTAGE_UPSTAIRS_ECO_BOOLEAN) or "").strip()
+        dn_eco_bool = str(self.options.get(CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN, DEFAULT_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN) or "").strip()
+        up_brk = str(self.options.get(CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER, DEFAULT_OUTAGE_UPSTAIRS_CONDENSER_BREAKER) or "").strip()
+        dn_brk = str(self.options.get(CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER, DEFAULT_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER) or "").strip()
+
+        active = enabled and grid_offline
+        tier = self._outage_tier if active else "inactive"
+        if active and tier == "inactive":
+            tier = "eco"
+
+        if tier == "critical":
+            tier_label = f"Outage Critical ({int(round(crit_heat))}°F)"
+            target_heat = crit_heat
+            target_cool = eco_cool
+            cooling_disabled = crit_no_cool
+        elif tier == "solar_boost":
+            tier_label = f"Outage Solar Boost ({int(round(boost_heat))}°F)"
+            target_heat = boost_heat
+            target_cool = eco_cool
+            cooling_disabled = False
+        elif tier == "eco":
+            tier_label = "Grid Outage Eco"
+            target_heat = eco_heat
+            target_cool = eco_cool
+            cooling_disabled = False
+        else:
+            tier_label = "Inactive"
+            target_heat = eco_heat
+            target_cool = eco_cool
+            cooling_disabled = False
+
+        up_ac_shed = bool(grid_offline and up_brk and self._get_val(up_brk, "on") == "off")
+        dn_ac_shed = bool(grid_offline and dn_brk and self._get_val(dn_brk, "on") == "off")
+
+        return {
+            "enabled": enabled,
+            "active": active,
+            "grid_offline": grid_offline,
+            "grid_entity": grid_ent,
+            "grid_state": grid_state,
+            "tier": tier,
+            "tier_label": tier_label,
+            "target_heat_temp": target_heat,
+            "target_cool_temp": target_cool,
+            "cooling_disabled": cooling_disabled,
+            "pause_circulation_on_outage": pause_circ,
+            "suppress_overshoot": suppress_overshoot,
+            "battery_soc_entity": str(self.options.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, self.entry_data.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, DEFAULT_OUTAGE_BATTERY_SOC_ENTITY)) or "").strip(),
+            "battery_soc_pct": soc,
+            "solar_power_kw": solar_kw,
+            "eco_heat_temp": eco_heat,
+            "eco_cool_temp": eco_cool,
+            "critical_enabled": crit_enabled,
+            "critical_soc_pct": crit_soc,
+            "critical_heat_temp": crit_heat,
+            "critical_disable_cool": crit_no_cool,
+            "soc_hysteresis_pct": hyst,
+            "solar_boost_enabled": boost_enabled,
+            "solar_boost_min_soc_pct": boost_soc,
+            "solar_boost_min_kw": boost_kw,
+            "solar_boost_heat_temp": boost_heat,
+            "outage_upstairs_eco_boolean": up_eco_bool,
+            "outage_downstairs_eco_boolean": dn_eco_bool,
+            "upstairs_condenser_breaker": up_brk,
+            "downstairs_condenser_breaker": dn_brk,
+            "upstairs_ac_shed": up_ac_shed,
+            "downstairs_ac_shed": dn_ac_shed,
+        }
+
+    async def _evaluate_outage_state(self, *, actuate: bool = True) -> dict[str, Any]:
+        """Compute active 3-tier HVAC outage conservation state with hysteresis."""
+        enabled = self.outage_enabled
+        grid_offline = self._is_grid_offline()
+        soc = self._read_battery_soc_pct()
+        solar_kw = self._read_solar_power_kw() or 0.0
+
+        crit_enabled = bool(self.options.get(CONF_OUTAGE_CRITICAL_ENABLED, DEFAULT_OUTAGE_CRITICAL_ENABLED))
+        crit_soc = int(self.options.get(CONF_OUTAGE_CRITICAL_SOC_PCT, DEFAULT_OUTAGE_CRITICAL_SOC_PCT))
+        hyst = int(self.options.get(CONF_OUTAGE_SOC_HYSTERESIS_PCT, DEFAULT_OUTAGE_SOC_HYSTERESIS_PCT))
+        boost_enabled = bool(self.options.get(CONF_OUTAGE_SOLAR_BOOST_ENABLED, DEFAULT_OUTAGE_SOLAR_BOOST_ENABLED))
+        boost_soc = int(self.options.get(CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT, DEFAULT_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT))
+        boost_kw = float(self.options.get(CONF_OUTAGE_SOLAR_BOOST_MIN_KW, DEFAULT_OUTAGE_SOLAR_BOOST_MIN_KW))
+        up_eco_bool = str(self.options.get(CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN, DEFAULT_OUTAGE_UPSTAIRS_ECO_BOOLEAN) or "").strip()
+        dn_eco_bool = str(self.options.get(CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN, DEFAULT_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN) or "").strip()
+
+        prev_tier = self._outage_tier
+        now_active = enabled and grid_offline
+
+        if not now_active:
+            self._outage_tier = "inactive"
+            if actuate and self.actuation_enabled and self._was_outage_active:
+                for b_ent in (up_eco_bool, dn_eco_bool):
+                    if b_ent:
+                        await self._async_command_bool(b_ent, False)
+            self._was_outage_active = False
+        else:
+            if prev_tier == "critical":
+                if not crit_enabled or (soc is not None and soc >= (crit_soc + hyst)):
+                    if boost_enabled and soc is not None and soc >= boost_soc and solar_kw >= boost_kw:
+                        self._outage_tier = "solar_boost"
+                    else:
+                        self._outage_tier = "eco"
+            elif prev_tier == "solar_boost":
+                if crit_enabled and soc is not None and soc < crit_soc:
+                    self._outage_tier = "critical"
+                elif (
+                    not boost_enabled
+                    or (soc is not None and soc < (boost_soc - hyst))
+                    or solar_kw < max(0.3, boost_kw - 0.3)
+                ):
+                    self._outage_tier = "eco"
+            else:
+                if crit_enabled and soc is not None and soc < crit_soc:
+                    self._outage_tier = "critical"
+                elif boost_enabled and soc is not None and soc >= boost_soc and solar_kw >= boost_kw:
+                    self._outage_tier = "solar_boost"
+                else:
+                    self._outage_tier = "eco"
+
+            if actuate and self.actuation_enabled:
+                for b_ent in (up_eco_bool, dn_eco_bool):
+                    if b_ent:
+                        await self._async_command_bool(b_ent, True)
+            self._was_outage_active = True
+
+        snap = self.get_outage_snapshot()
+        self._last_outage_snapshot = snap
+        return snap
+
+    async def async_update_outage_options(self, updates: dict[str, Any]) -> dict[str, Any]:
+        """Persist updated Grid Outage settings and re-evaluate immediately without full reload."""
+        new_options = {**self.entry.options, **updates}
+        self.options = new_options
+        self._skip_next_reload = True
+        self.hass.config_entries.async_update_entry(self.entry, options=new_options)
+        snap = await self._evaluate_outage_state(actuate=True)
+        await self.async_request_refresh()
+        self.async_update_listeners()
+        return snap
 
     def _get_attr(self, entity_id: str | None, attr: str, default: Any = None) -> Any:
         if not entity_id:
@@ -1976,7 +2282,8 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.is_bedtime = is_bedtime
         self.is_evening = is_evening
 
-        # 3. Zone Setpoint Resolution
+        # 3. Zone Setpoint Resolution & Grid Outage Tier Evaluation
+        outage_snap = await self._evaluate_outage_state(actuate=True)
         zones_config = self.entry_data.get(CONF_ZONES, {})
         zone_setpoints: dict[str, tuple[float, float]] = {}
         zone_climates: dict[str, str] = {}
@@ -2226,6 +2533,8 @@ class SmartClimateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 swing_heat_f=float(cur_ttt_a.get("learned_swing_heat_f", 0.5)),
                 swing_cool_f=float(cur_ttt_a.get("learned_swing_cool_f", 0.5)),
             )
+            if outage_snap.get("active"):
+                precond_plan["pre_condition_needed"] = False
             zone_precond_plans[z_key] = precond_plan
             if z_key in self.zone_diagnostics:
                 ttt_attrs = self.zone_diagnostics[z_key].setdefault("time_to_temp_attrs", {})

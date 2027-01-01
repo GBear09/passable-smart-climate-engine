@@ -178,6 +178,32 @@
           "pause_circulation_on_outage": "When enabled, convective circulation fans are paused and turned back to Auto during power grid outages to extend battery backup runtime.",
           "power_grid_entity": "Binary sensor or sensor reporting grid power status (e.g., binary_sensor.power_grid_status)."
         }
+      },
+      "grid_outage_settings": {
+        "title": "Grid Outage Conservation (3-Tier)",
+        "description": "Configure battery-preserving Eco Mode, critical low-SoC deep setback, solar-surplus thermal banking, and SPAN AC condenser monitoring.",
+        "data": {
+          "outage_enabled": "Enable Grid Outage Saver",
+          "power_grid_entity": "Power Grid Status Entity",
+          "outage_battery_soc_entity": "Battery SoC Entity",
+          "pause_circulation_on_outage": "Pause Circulation Fans on Outage",
+          "outage_suppress_overshoot": "Suppress Setpoint Overshoot on Outage",
+          "outage_eco_heat_temp": "Outage Eco Heat Target (°F)",
+          "outage_eco_cool_temp": "Outage Eco Cool Target (°F)",
+          "outage_critical_enabled": "Enable Critical Low-SoC Setback",
+          "outage_critical_soc_pct": "Critical SoC Threshold (%)",
+          "outage_critical_heat_temp": "Critical Heat Setback Target (°F)",
+          "outage_critical_disable_cool": "Disable Cooling Below Critical SoC",
+          "outage_soc_hysteresis_pct": "SoC Recovery Hysteresis (%)",
+          "outage_solar_boost_enabled": "Enable Solar Surplus Pre-Heat Boost",
+          "outage_solar_boost_min_soc_pct": "Solar Boost Minimum Battery SoC (%)",
+          "outage_solar_boost_min_kw": "Solar Boost Minimum PV Output (kW)",
+          "outage_solar_boost_heat_temp": "Solar Boost Heat Target (°F)",
+          "outage_upstairs_eco_boolean": "Upstairs Outage Eco Request Helper",
+          "outage_downstairs_eco_boolean": "Downstairs Outage Eco Request Helper",
+          "outage_upstairs_condenser_breaker": "Upstairs AC Condenser SPAN Breaker",
+          "outage_downstairs_condenser_breaker": "Downstairs AC Condenser SPAN Breaker"
+        }
       }
     }
   },

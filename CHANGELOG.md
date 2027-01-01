@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to **Passable Smart Climate Engine** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.3.0] - 2026-12-31
+
+### Added
+- **Bundled `passable-hvac-card` v2.0.0**:
+  - Packaged `passable-hvac-card.js` directly inside `custom_components/passable_climate/frontend/` and auto-registered the Lovelace resource at `/passable_climate_frontend/passable-hvac-card.js?v=1.3.0`.
+  - Automatically removes legacy standalone `/local/community/passable-hvac-card/passable-hvac-card.js` Lovelace resources during startup.
+- **3-Tier Native Grid Outage Conservation**:
+  - Standard Outage Eco (`60°F` heat / `82°F` cool), Critical Low-SoC (`<20%`, recovers `≥25%` with `+5%` hysteresis → `55°F` deep heat setback + disable cooling), and Daytime Solar Surplus Thermal Banking (`≥65%` SoC & `≥1.5 kW` PV → boost heat target to `66°F`).
+  - Added `switch.passable_climate_grid_outage_saver` and live WebSocket commands (`passable_climate/get_outage_settings`, `passable_climate/update_outage_settings`) powering the new slide-in **HVAC Grid Outage Saver** editor inside `passable-hvac-card`.
+  - Skips battery SoC state-change refreshes while the grid is online to avoid unnecessary forward-simulation cycles.

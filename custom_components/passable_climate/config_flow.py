@@ -57,6 +57,24 @@ from .const import (
     CONF_OPEN_DWELL_MINUTES,
     CONF_OPEN_TEMP_MARGIN,
     CONF_OPEN_WINDOWS_SENSOR,
+    CONF_OUTAGE_BATTERY_SOC_ENTITY,
+    CONF_OUTAGE_CRITICAL_DISABLE_COOL,
+    CONF_OUTAGE_CRITICAL_ENABLED,
+    CONF_OUTAGE_CRITICAL_HEAT_TEMP,
+    CONF_OUTAGE_CRITICAL_SOC_PCT,
+    CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER,
+    CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN,
+    CONF_OUTAGE_ECO_COOL_TEMP,
+    CONF_OUTAGE_ECO_HEAT_TEMP,
+    CONF_OUTAGE_ENABLED,
+    CONF_OUTAGE_SOC_HYSTERESIS_PCT,
+    CONF_OUTAGE_SOLAR_BOOST_ENABLED,
+    CONF_OUTAGE_SOLAR_BOOST_HEAT_TEMP,
+    CONF_OUTAGE_SOLAR_BOOST_MIN_KW,
+    CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT,
+    CONF_OUTAGE_SUPPRESS_OVERSHOOT,
+    CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER,
+    CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN,
     CONF_PARENT_BEDTIME,
     CONF_PAUSE_CIRCULATION_ON_OUTAGE,
     CONF_POWER_GRID_ENTITY,
@@ -104,6 +122,24 @@ from .const import (
     DEFAULT_POWER_GRID_ENTITY,
     DEFAULT_OPEN_DWELL_MINUTES,
     DEFAULT_OPEN_TEMP_MARGIN,
+    DEFAULT_OUTAGE_BATTERY_SOC_ENTITY,
+    DEFAULT_OUTAGE_CRITICAL_DISABLE_COOL,
+    DEFAULT_OUTAGE_CRITICAL_ENABLED,
+    DEFAULT_OUTAGE_CRITICAL_HEAT_TEMP,
+    DEFAULT_OUTAGE_CRITICAL_SOC_PCT,
+    DEFAULT_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER,
+    DEFAULT_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN,
+    DEFAULT_OUTAGE_ECO_COOL_TEMP,
+    DEFAULT_OUTAGE_ECO_HEAT_TEMP,
+    DEFAULT_OUTAGE_ENABLED,
+    DEFAULT_OUTAGE_SOC_HYSTERESIS_PCT,
+    DEFAULT_OUTAGE_SOLAR_BOOST_ENABLED,
+    DEFAULT_OUTAGE_SOLAR_BOOST_HEAT_TEMP,
+    DEFAULT_OUTAGE_SOLAR_BOOST_MIN_KW,
+    DEFAULT_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT,
+    DEFAULT_OUTAGE_SUPPRESS_OVERSHOOT,
+    DEFAULT_OUTAGE_UPSTAIRS_CONDENSER_BREAKER,
+    DEFAULT_OUTAGE_UPSTAIRS_ECO_BOOLEAN,
     DEFAULT_PARENT_BEDTIME,
     DEFAULT_PREDICT_HEAT_BOOLEAN,
     DEFAULT_PREDICTION_MESSAGE_TEXT,
@@ -410,6 +446,7 @@ class SmartClimateOptionsFlowHandler(config_entries.OptionsFlow):
                 "thermodynamic_settings",
                 "veto_settings",
                 "circulation_settings",
+                "grid_outage_settings",
             ],
         )
 
@@ -680,4 +717,65 @@ class SmartClimateOptionsFlowHandler(config_entries.OptionsFlow):
             }
         )
         return self.async_show_form(step_id="circulation_settings", data_schema=schema)
+
+    async def async_step_grid_outage_settings(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        """Configure native 3-tier Grid Outage Conservation settings."""
+        if user_input is not None:
+            new_options = {**self.config_entry.options, **user_input}
+            return self.async_create_entry(title="", data=new_options)
+
+        opts = self.config_entry.options
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_OUTAGE_ENABLED, default=opts.get(CONF_OUTAGE_ENABLED, DEFAULT_OUTAGE_ENABLED)): selector.BooleanSelector(),
+                vol.Optional(CONF_POWER_GRID_ENTITY, default=opts.get(CONF_POWER_GRID_ENTITY, DEFAULT_POWER_GRID_ENTITY)): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain=["binary_sensor", "sensor"])
+                ),
+                vol.Optional(CONF_OUTAGE_BATTERY_SOC_ENTITY, default=opts.get(CONF_OUTAGE_BATTERY_SOC_ENTITY, DEFAULT_OUTAGE_BATTERY_SOC_ENTITY)): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="sensor")
+                ),
+                vol.Required(CONF_PAUSE_CIRCULATION_ON_OUTAGE, default=opts.get(CONF_PAUSE_CIRCULATION_ON_OUTAGE, DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE)): selector.BooleanSelector(),
+                vol.Required(CONF_OUTAGE_SUPPRESS_OVERSHOOT, default=opts.get(CONF_OUTAGE_SUPPRESS_OVERSHOOT, DEFAULT_OUTAGE_SUPPRESS_OVERSHOOT)): selector.BooleanSelector(),
+                vol.Required(CONF_OUTAGE_ECO_HEAT_TEMP, default=opts.get(CONF_OUTAGE_ECO_HEAT_TEMP, DEFAULT_OUTAGE_ECO_HEAT_TEMP)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=45.0, max=70.0, step=1.0, unit_of_measurement="°F")
+                ),
+                vol.Required(CONF_OUTAGE_ECO_COOL_TEMP, default=opts.get(CONF_OUTAGE_ECO_COOL_TEMP, DEFAULT_OUTAGE_ECO_COOL_TEMP)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=74.0, max=90.0, step=1.0, unit_of_measurement="°F")
+                ),
+                vol.Required(CONF_OUTAGE_CRITICAL_ENABLED, default=opts.get(CONF_OUTAGE_CRITICAL_ENABLED, DEFAULT_OUTAGE_CRITICAL_ENABLED)): selector.BooleanSelector(),
+                vol.Required(CONF_OUTAGE_CRITICAL_SOC_PCT, default=opts.get(CONF_OUTAGE_CRITICAL_SOC_PCT, DEFAULT_OUTAGE_CRITICAL_SOC_PCT)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=5, max=40, step=5, unit_of_measurement="%", mode=selector.NumberSelectorMode.SLIDER)
+                ),
+                vol.Required(CONF_OUTAGE_CRITICAL_HEAT_TEMP, default=opts.get(CONF_OUTAGE_CRITICAL_HEAT_TEMP, DEFAULT_OUTAGE_CRITICAL_HEAT_TEMP)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=45.0, max=64.0, step=1.0, unit_of_measurement="°F")
+                ),
+                vol.Required(CONF_OUTAGE_CRITICAL_DISABLE_COOL, default=opts.get(CONF_OUTAGE_CRITICAL_DISABLE_COOL, DEFAULT_OUTAGE_CRITICAL_DISABLE_COOL)): selector.BooleanSelector(),
+                vol.Required(CONF_OUTAGE_SOC_HYSTERESIS_PCT, default=opts.get(CONF_OUTAGE_SOC_HYSTERESIS_PCT, DEFAULT_OUTAGE_SOC_HYSTERESIS_PCT)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=2, max=15, step=1, unit_of_measurement="%", mode=selector.NumberSelectorMode.SLIDER)
+                ),
+                vol.Required(CONF_OUTAGE_SOLAR_BOOST_ENABLED, default=opts.get(CONF_OUTAGE_SOLAR_BOOST_ENABLED, DEFAULT_OUTAGE_SOLAR_BOOST_ENABLED)): selector.BooleanSelector(),
+                vol.Required(CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT, default=opts.get(CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT, DEFAULT_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=40, max=95, step=5, unit_of_measurement="%", mode=selector.NumberSelectorMode.SLIDER)
+                ),
+                vol.Required(CONF_OUTAGE_SOLAR_BOOST_MIN_KW, default=opts.get(CONF_OUTAGE_SOLAR_BOOST_MIN_KW, DEFAULT_OUTAGE_SOLAR_BOOST_MIN_KW)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=0.5, max=5.0, step=0.1, unit_of_measurement="kW")
+                ),
+                vol.Required(CONF_OUTAGE_SOLAR_BOOST_HEAT_TEMP, default=opts.get(CONF_OUTAGE_SOLAR_BOOST_HEAT_TEMP, DEFAULT_OUTAGE_SOLAR_BOOST_HEAT_TEMP)): selector.NumberSelector(
+                    selector.NumberSelectorConfig(min=60.0, max=72.0, step=1.0, unit_of_measurement="°F")
+                ),
+                vol.Optional(CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN, default=opts.get(CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN, DEFAULT_OUTAGE_UPSTAIRS_ECO_BOOLEAN)): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="input_boolean")
+                ),
+                vol.Optional(CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN, default=opts.get(CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN, DEFAULT_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN)): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="input_boolean")
+                ),
+                vol.Optional(CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER, default=opts.get(CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER, DEFAULT_OUTAGE_UPSTAIRS_CONDENSER_BREAKER)): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="switch")
+                ),
+                vol.Optional(CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER, default=opts.get(CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER, DEFAULT_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER)): selector.EntitySelector(
+                    selector.EntitySelectorConfig(domain="switch")
+                ),
+            }
+        )
+        return self.async_show_form(step_id="grid_outage_settings", data_schema=schema)
 

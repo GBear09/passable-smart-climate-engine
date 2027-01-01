@@ -20,6 +20,7 @@ Configure zones and atmospheric inputs seamlessly using the **Native UI Config F
 - **🌀 Convective Thermal Circulation Manager:** Leverages attic and basement temperature differentials to naturally cool or heat living spaces, protected by anti-stall detection and an exponential-distance machine learning feedback loop.
 - **🚫 Multi-Tier Weather Hazard Vetoes:** Instant safety gates for precipitation probability, high sustained wind ($>18\text{ mph}$), wind gusts ($>25\text{ mph}$), and elevated AQI ($>50$).
 - **📊 100% Lovelace Dashboard Compatibility:** Automatically registers the canonical 16 `sensor.plot_data_*` entities and `sensor.advisor_simulation_data` with exact attribute schemas, powering existing scatter plots, radar charts, and forward trajectory graphs with zero dashboard edits.
+- **🃏 Bundled `passable-hvac-card` (v2.0.0):** Starting in v1.3.0, `passable-hvac-card.js` is bundled directly in the integration and auto-registered at `/passable_climate_frontend/passable-hvac-card.js` (with automatic cleanup of legacy standalone HACS resources), including the live in-card **HVAC Grid Outage Saver** settings editor.
 
 ---
 

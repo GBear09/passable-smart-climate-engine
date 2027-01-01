@@ -3,7 +3,8 @@
 from homeassistant.const import Platform
 
 DOMAIN = "passable_climate"
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.NUMBER, Platform.SWITCH]
+FRONTEND_URL_PATH = "/passable_climate_frontend/passable-hvac-card.js"
 
 # Configuration Keys - Environment
 CONF_WEATHER_ENTITY = "weather_entity"
@@ -82,9 +83,48 @@ CONF_CIRC_LOCKOUT_HOURS = "circulation_lockout_hours"
 CONF_CIRC_COOLDOWN_MINUTES = "circulation_cooldown_minutes"
 CONF_POWER_GRID_ENTITY = "power_grid_entity"
 CONF_PAUSE_CIRCULATION_ON_OUTAGE = "pause_circulation_on_outage"
+CONF_OUTAGE_ENABLED = "outage_enabled"
+CONF_OUTAGE_SUPPRESS_OVERSHOOT = "outage_suppress_overshoot"
+CONF_OUTAGE_BATTERY_SOC_ENTITY = "outage_battery_soc_entity"
+CONF_OUTAGE_ECO_HEAT_TEMP = "outage_eco_heat_temp"
+CONF_OUTAGE_ECO_COOL_TEMP = "outage_eco_cool_temp"
+CONF_OUTAGE_CRITICAL_ENABLED = "outage_critical_enabled"
+CONF_OUTAGE_CRITICAL_SOC_PCT = "outage_critical_soc_pct"
+CONF_OUTAGE_CRITICAL_HEAT_TEMP = "outage_critical_heat_temp"
+CONF_OUTAGE_CRITICAL_DISABLE_COOL = "outage_critical_disable_cool"
+CONF_OUTAGE_SOC_HYSTERESIS_PCT = "outage_soc_hysteresis_pct"
+CONF_OUTAGE_SOLAR_BOOST_ENABLED = "outage_solar_boost_enabled"
+CONF_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT = "outage_solar_boost_min_soc_pct"
+CONF_OUTAGE_SOLAR_BOOST_MIN_KW = "outage_solar_boost_min_kw"
+CONF_OUTAGE_SOLAR_BOOST_HEAT_TEMP = "outage_solar_boost_heat_temp"
+CONF_OUTAGE_UPSTAIRS_ECO_BOOLEAN = "outage_upstairs_eco_boolean"
+CONF_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN = "outage_downstairs_eco_boolean"
+CONF_OUTAGE_UPSTAIRS_CONDENSER_BREAKER = "outage_upstairs_condenser_breaker"
+CONF_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER = "outage_downstairs_condenser_breaker"
 
 DEFAULT_POWER_GRID_ENTITY = "binary_sensor.power_grid_status"
 DEFAULT_PAUSE_CIRCULATION_ON_OUTAGE = True
+DEFAULT_OUTAGE_ENABLED = True
+DEFAULT_OUTAGE_SUPPRESS_OVERSHOOT = True
+DEFAULT_OUTAGE_BATTERY_SOC_ENTITY = "sensor.my_home_percentage_charged"
+DEFAULT_OUTAGE_ECO_HEAT_TEMP = 60.0
+DEFAULT_OUTAGE_ECO_COOL_TEMP = 82.0
+DEFAULT_OUTAGE_CRITICAL_ENABLED = True
+DEFAULT_OUTAGE_CRITICAL_SOC_PCT = 20
+DEFAULT_OUTAGE_CRITICAL_HEAT_TEMP = 55.0
+DEFAULT_OUTAGE_CRITICAL_DISABLE_COOL = True
+DEFAULT_OUTAGE_SOC_HYSTERESIS_PCT = 5
+DEFAULT_OUTAGE_SOLAR_BOOST_ENABLED = True
+DEFAULT_OUTAGE_SOLAR_BOOST_MIN_SOC_PCT = 65
+DEFAULT_OUTAGE_SOLAR_BOOST_MIN_KW = 1.5
+DEFAULT_OUTAGE_SOLAR_BOOST_HEAT_TEMP = 66.0
+DEFAULT_OUTAGE_UPSTAIRS_ECO_BOOLEAN = "input_boolean.eco_mode_request_upstairs_grid_outage"
+DEFAULT_OUTAGE_DOWNSTAIRS_ECO_BOOLEAN = "input_boolean.eco_mode_request_downstairs_grid_outage"
+DEFAULT_OUTAGE_UPSTAIRS_CONDENSER_BREAKER = "switch.span_panel_ac_condenser_breaker"
+DEFAULT_OUTAGE_DOWNSTAIRS_CONDENSER_BREAKER = "switch.span_panel_ac_condenser_2_breaker"
+
+OUTAGE_SAVER_SWITCH_ENTITY_ID = "switch.passable_climate_grid_outage_saver"
+OUTAGE_ACTIVE_BINARY_SENSOR_ENTITY_ID = "binary_sensor.passable_climate_grid_outage_active"
 OUTAGE_OFFLINE_STATES = (
     "off",
     "false",

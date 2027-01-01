@@ -153,6 +153,112 @@ class TestGridOutageCirculation(unittest.IsolatedAsyncioTestCase):
         self._set_state("binary_sensor.power_grid_status", "on")
         self.assertFalse(self.coordinator._is_grid_offline())
 
+    async def test_three_tier_outage_hysteresis_and_eco_booleans(self):
+        """3-tier outage moves eco -> critical -> eco -> solar_boost -> eco and toggles eco booleans."""
+        self.coordinator.async_request_refresh = mock.AsyncMock()
+        self.coordinator.async_update_listeners = mock.MagicMock()
+
+        # Start off-grid at 55% SoC, 0.2 kW PV -> eco (60F)
+        self._set_state("input_boolean.eco_mode_request_upstairs_grid_outage", "off")
+        self._set_state("input_boolean.eco_mode_request_downstairs_grid_outage", "off")
+        self._set_state("binary_sensor.power_grid_status", "off")
+        self._set_state("sensor.my_home_percentage_charged", "55.0")
+        self._set_state("sensor.my_home_solar_power", "200.0", {"unit_of_measurement": "W"})
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertTrue(snap["active"])
+        self.assertEqual(snap["tier"], "eco")
+        self.assertEqual(snap["target_heat_temp"], 60.0)
+        self.hass.services.async_call.assert_any_call(
+            "input_boolean",
+            "turn_on",
+            {"entity_id": "input_boolean.eco_mode_request_upstairs_grid_outage"},
+            blocking=True,
+        )
+        self._set_state("input_boolean.eco_mode_request_upstairs_grid_outage", "on")
+        self._set_state("input_boolean.eco_mode_request_downstairs_grid_outage", "on")
+
+        # Drop below 20% -> critical (55F)
+        self._set_state("sensor.my_home_percentage_charged", "18.0")
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertEqual(snap["tier"], "critical")
+        self.assertEqual(snap["target_heat_temp"], 55.0)
+        self.assertTrue(snap["cooling_disabled"])
+
+        # Recharge to 22% (within 5% hysteresis) -> stays critical
+        self._set_state("sensor.my_home_percentage_charged", "22.0")
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertEqual(snap["tier"], "critical")
+
+        # Recharge to 26% (>=25%) -> recovers to eco
+        self._set_state("sensor.my_home_percentage_charged", "26.0")
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertEqual(snap["tier"], "eco")
+        self.assertEqual(snap["target_heat_temp"], 60.0)
+
+        # Strong midday solar (70% SoC, 2.0 kW PV) -> solar_boost (66F)
+        self._set_state("sensor.my_home_percentage_charged", "70.0")
+        self._set_state("sensor.my_home_solar_power", "2000.0", {"unit_of_measurement": "W"})
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertEqual(snap["tier"], "solar_boost")
+        self.assertEqual(snap["target_heat_temp"], 66.0)
+
+        # Cloud drops PV to 0.5 kW -> back to eco
+        self._set_state("sensor.my_home_solar_power", "500.0", {"unit_of_measurement": "W"})
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertEqual(snap["tier"], "eco")
+
+        # Grid returns -> inactive and clears eco booleans
+        self._set_state("binary_sensor.power_grid_status", "on")
+        snap = await self.coordinator._evaluate_outage_state(actuate=True)
+        self.assertFalse(snap["active"])
+        self.assertEqual(snap["tier"], "inactive")
+        self.hass.services.async_call.assert_any_call(
+            "input_boolean",
+            "turn_off",
+            {"entity_id": "input_boolean.eco_mode_request_upstairs_grid_outage"},
+            blocking=True,
+        )
+
+    def test_bayesian_unverified_on_preserves_offline_state(self):
+        """Bayesian 'on' with 0 occurred observations and all unavailable sources stays offline."""
+        self._set_state("binary_sensor.power_grid_status", "off")
+        self.assertTrue(self.coordinator._is_grid_offline())
+
+        self._set_state("sensor.span_panel_dsm_state", "unavailable")
+        self._set_state("sensor.my_home_grid_status", "unavailable")
+        self._set_state(
+            "binary_sensor.power_grid_status",
+            "on",
+            {
+                "occurred_observation_entities": [],
+                "observations": [
+                    {"entity_id": "sensor.span_panel_dsm_state", "to_state": "dsm_on_grid"},
+                    {"entity_id": "sensor.my_home_grid_status", "to_state": "on_grid"},
+                ],
+            },
+        )
+        self.assertTrue(self.coordinator._is_grid_offline())
+
+    def test_span_ac_condenser_shed_detection(self):
+        """Reports AC condenser breaker shed flags during an active grid outage."""
+        self._set_state("binary_sensor.power_grid_status", "off")
+        self._set_state("switch.span_panel_ac_condenser_breaker", "off")
+        self._set_state("switch.span_panel_ac_condenser_2_breaker", "on")
+        snap = self.coordinator.get_outage_snapshot()
+        self.assertTrue(snap["upstairs_ac_shed"])
+        self.assertFalse(snap["downstairs_ac_shed"])
+
+    async def test_async_update_outage_options_sets_skip_reload_flag(self):
+        """In-place card/switch option updates persist without triggering full entry reload."""
+        self.coordinator.async_request_refresh = mock.AsyncMock()
+        self.coordinator.async_update_listeners = mock.MagicMock()
+        self._set_state("binary_sensor.power_grid_status", "on")
+
+        snap = await self.coordinator.async_update_outage_options({"outage_eco_heat_temp": 58.0})
+        self.assertTrue(self.coordinator._skip_next_reload)
+        self.assertEqual(snap["eco_heat_temp"], 58.0)
+        self.hass.config_entries.async_update_entry.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

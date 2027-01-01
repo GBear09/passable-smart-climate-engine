@@ -7,11 +7,14 @@ and dual-zone thermal model trainer for Home Assistant.
 from __future__ import annotations
 
 import datetime
+import json
 import logging
+import pathlib
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 
@@ -19,15 +22,116 @@ from .const import (
     CONF_INFLUX_RETRAIN_HOURS,
     DEFAULT_INFLUX_RETRAIN_HOURS,
     DOMAIN,
+    FRONTEND_URL_PATH,
     PLATFORMS,
 )
 from .coordinator import SmartClimateCoordinator
+from .websocket import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
 
 SERVICE_RETRAIN_MODELS = "retrain_models"
 SERVICE_REFRESH_PLAN = "refresh_plan"
 SERVICE_RESET_FILTER = "reset_filter"
+
+
+def _get_integration_version() -> str:
+    """Read integration version from manifest.json."""
+    try:
+        manifest_path = pathlib.Path(__file__).parent / "manifest.json"
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return str(data.get("version", "1.3.0"))
+    except Exception:
+        return "1.3.0"
+
+
+async def _async_register_lovelace_resource(hass: HomeAssistant, version: str) -> None:
+    """Register/version-bump bundled passable-hvac-card and remove legacy standalone duplicates."""
+    try:
+        lovelace = hass.data.get("lovelace")
+        if not lovelace:
+            domain_data = hass.data.setdefault(DOMAIN, {})
+            if not domain_data.get("lovelace_listener_scheduled"):
+                domain_data["lovelace_listener_scheduled"] = True
+
+                @callback
+                def _on_started(_event: Event) -> None:
+                    hass.async_create_task(_async_register_lovelace_resource(hass, version))
+
+                hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _on_started)
+            return
+
+        resources = getattr(lovelace, "resources", None)
+        if not resources or not hasattr(resources, "async_create_item"):
+            return
+
+        if not resources.loaded:
+            await resources.async_load()
+
+        url_path = f"{FRONTEND_URL_PATH}?v={version}"
+        found_bundled = False
+        for resource in list(resources.async_items()):
+            existing_url = str(resource.get("url", ""))
+            res_id = resource.get("id")
+            if existing_url.startswith(FRONTEND_URL_PATH):
+                found_bundled = True
+                if (
+                    existing_url != url_path
+                    and res_id is not None
+                    and hasattr(resources, "async_update_item")
+                ):
+                    await resources.async_update_item(
+                        res_id, {"res_type": "module", "url": url_path}
+                    )
+                    _LOGGER.info("Updated Passable HVAC Card resource: %s", url_path)
+            elif (
+                ("passable-hvac-card/passable-hvac-card.js" in existing_url)
+                and res_id is not None
+                and hasattr(resources, "async_delete_item")
+            ):
+                try:
+                    await resources.async_delete_item(res_id)
+                    _LOGGER.info("Removed legacy standalone HVAC card resource: %s", existing_url)
+                except Exception as del_err:
+                    _LOGGER.debug("Could not remove legacy resource %s: %s", existing_url, del_err)
+
+        if not found_bundled:
+            await resources.async_create_item({"res_type": "module", "url": url_path})
+            _LOGGER.info("Registered bundled Passable HVAC Card resource: %s", url_path)
+    except Exception as err:
+        _LOGGER.debug("Could not automatically register Passable HVAC Card resource: %s", err)
+
+
+async def _async_register_frontend(hass: HomeAssistant) -> None:
+    """Register static frontend path for the bundled passable-hvac-card."""
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if domain_data.get("frontend_registered"):
+        return
+
+    card_path = pathlib.Path(__file__).parent / "frontend" / "passable-hvac-card.js"
+    if not await hass.async_add_executor_job(card_path.is_file):
+        _LOGGER.warning("Bundled Passable HVAC Card not found at %s", card_path)
+        return
+
+    try:
+        from homeassistant.components.http import StaticPathConfig
+
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(FRONTEND_URL_PATH, str(card_path), cache_headers=False)]
+        )
+        domain_data["frontend_registered"] = True
+        _LOGGER.info("Passable HVAC Card registered at %s", FRONTEND_URL_PATH)
+    except Exception:
+        try:
+            hass.http.register_static_path(FRONTEND_URL_PATH, str(card_path), cache_headers=False)
+            domain_data["frontend_registered"] = True
+            _LOGGER.info("Passable HVAC Card registered at %s (legacy)", FRONTEND_URL_PATH)
+        except Exception as legacy_err:
+            _LOGGER.error("Failed to register HVAC card static path: %s", legacy_err)
+            return
+
+    version = await hass.async_add_executor_job(_get_integration_version)
+    hass.async_create_task(_async_register_lovelace_resource(hass, version))
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -39,8 +143,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Initialize coordinator: load cached models, circulation memory, and latch
     await coordinator.async_initialize()
 
-    # Setup reactive listeners for window contacts and profile updates
+    # Setup reactive listeners for window contacts, grid outage, and profile updates
     coordinator.async_setup_listeners()
+
+    # Register bundled frontend card & WebSocket API commands
+    await _async_register_frontend(hass)
+    async_register_websocket_commands(hass)
 
     # Store coordinator instance in runtime_data and domain registry
     entry.runtime_data = coordinator
@@ -162,5 +270,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload config entry when options are updated."""
+    """Reload config entry when options are updated (skipping in-place card/switch writes)."""
+    coordinator: SmartClimateCoordinator | None = hass.data.get(DOMAIN, {}).get(entry.entry_id)
+    if coordinator and getattr(coordinator, "_skip_next_reload", False):
+        coordinator._skip_next_reload = False
+        return
     await hass.config_entries.async_reload(entry.entry_id)

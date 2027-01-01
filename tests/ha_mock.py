@@ -49,6 +49,16 @@ class DummySpeedConverter:
         return float(val)
 
 
+class DummyPowerConverter:
+    @staticmethod
+    def convert(val, from_u, to_u):
+        u = str(from_u).strip().lower()
+        v = float(val)
+        if u in ("kw", "kilowatt"):
+            return v * 1000.0
+        return v
+
+
 def setup_ha_mocks():
     """Initializes standard mocks for homeassistant in sys.modules."""
     coord_module = mock.MagicMock()
@@ -59,7 +69,7 @@ def setup_ha_mocks():
     conv_module = mock.MagicMock()
     conv_module.TemperatureConverter = DummyTempConverter
     conv_module.SpeedConverter = DummySpeedConverter
-    conv_module.PowerConverter = mock.MagicMock()
+    conv_module.PowerConverter = DummyPowerConverter
 
     ha_root = MockModule()
     helpers_module = MockModule()
@@ -122,6 +132,8 @@ def setup_ha_mocks():
     sys.modules["homeassistant.util"] = util_module
     sys.modules["homeassistant.util.dt"] = dt_module
     sys.modules["homeassistant.util.unit_conversion"] = conv_module
+    if "voluptuous" not in sys.modules:
+        sys.modules["voluptuous"] = mock.MagicMock()
 
 
 setup_ha_mocks()
