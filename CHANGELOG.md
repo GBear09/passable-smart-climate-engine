@@ -5,6 +5,11 @@ All notable changes to **Passable Smart Climate Engine** will be documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-31
+
+### Fixed
+- **Material 3 Expressive Outage Sliders (`passable-hvac-card` v2.0.1)**: Replaced the 28px pill progress-bar slider styling in the **HVAC Grid Outage Saver** settings editor with canonical Material 3 Expressive `.slider-track` + `.slider-fill` + `.dimmer-range` sliders (`16px` rounded track, active fill with `8px 2px 2px 8px` inner edge, `4px` trailing stop indicator dot, and `4px × 26px` vertical handle morphing to `2px × 30px` on `:active` with a `3px` surface gap).
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

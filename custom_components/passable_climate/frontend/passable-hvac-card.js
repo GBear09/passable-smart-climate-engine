@@ -1,6 +1,6 @@
 /**
  * Passable HVAC Card
- * Version: 2.0.0
+ * Version: 2.0.1
  * Bundled companion card for Passable Smart Climate Engine
  * GitHub: https://github.com/GBear09/passable-smart-climate-engine
  *
@@ -10,7 +10,7 @@
  * dedicated multi-room climate & runtime statistics popup, and air filter maintenance tracking.
  */
 
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.0.1";
 
 const HVAC_ROOM_PALETTE = [
   "#38bdf8",
@@ -9155,17 +9155,79 @@ class PassableHvacCard extends LitElement {
         border: 1px solid var(--md-sys-color-outline-variant, var(--divider-color));
       }
       .slider-track {
-        position: relative; width: 100%; height: 28px; border-radius: 999px;
-        background: var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.18));
-        overflow: hidden; display: flex; align-items: center;
+        position: relative;
+        width: 100%;
+        height: 16px;
+        margin: 6px 0;
+        border-radius: 8px;
+        background: var(--md-sys-color-secondary-container, var(--m3-surface-highest, var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.2))));
+        display: flex;
+        align-items: center;
+        overflow: visible;
+      }
+      .slider-track::after {
+        content: "";
+        position: absolute;
+        right: 6px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: var(--m3-primary, var(--md-sys-color-primary, var(--primary-color)));
+        pointer-events: none;
+        z-index: 1;
       }
       .slider-fill {
-        position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
-        background: var(--md-sys-color-primary, var(--primary-color)); pointer-events: none;
+        height: 100%;
+        border-radius: 8px 2px 2px 8px;
+        background: var(--m3-primary, var(--md-sys-color-primary, var(--primary-color)));
+        pointer-events: none;
+        z-index: 1;
       }
       .dimmer-range {
-        position: relative; z-index: 1; width: 100%; height: 100%; margin: 0;
-        opacity: 0; cursor: pointer;
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        cursor: pointer;
+        z-index: 2;
+      }
+      .dimmer-range:disabled {
+        cursor: default;
+        opacity: 0.45;
+      }
+      .dimmer-range::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 4px;
+        height: 26px;
+        border-radius: var(--m3-radius-full, 999px);
+        background: var(--m3-primary, var(--md-sys-color-primary, var(--primary-color)));
+        border: none;
+        box-shadow: 0 0 0 3px var(--m3-surface-low, var(--md-sys-color-surface-container-low, var(--card-background-color)));
+        transition: width var(--m3-effects-fast, 150ms ease), height var(--m3-effects-fast, 150ms ease);
+      }
+      .dimmer-range:active::-webkit-slider-thumb {
+        width: 2px;
+        height: 30px;
+      }
+      .dimmer-range::-moz-range-thumb {
+        width: 4px;
+        height: 26px;
+        border-radius: var(--m3-radius-full, 999px);
+        background: var(--m3-primary, var(--md-sys-color-primary, var(--primary-color)));
+        border: none;
+        box-shadow: 0 0 0 3px var(--m3-surface-low, var(--md-sys-color-surface-container-low, var(--card-background-color)));
+        transition: width var(--m3-effects-fast, 150ms ease), height var(--m3-effects-fast, 150ms ease);
+      }
+      .dimmer-range:active::-moz-range-thumb {
+        width: 2px;
+        height: 30px;
       }
       .climate-outlook-card {
         background: linear-gradient(135deg, color-mix(in srgb, var(--m3-primary) 12%, var(--m3-surface)) 0%, color-mix(in srgb, var(--m3-tertiary) 10%, var(--m3-surface)) 100%);
