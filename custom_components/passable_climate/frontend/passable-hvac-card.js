@@ -1,6 +1,6 @@
 /**
  * Passable HVAC Card
- * Version: 2.0.1
+ * Version: 2.0.2
  * Bundled companion card for Passable Smart Climate Engine
  * GitHub: https://github.com/GBear09/passable-smart-climate-engine
  *
@@ -10,7 +10,7 @@
  * dedicated multi-room climate & runtime statistics popup, and air filter maintenance tracking.
  */
 
-const CARD_VERSION = "2.0.1";
+const CARD_VERSION = "2.0.2";
 
 const HVAC_ROOM_PALETTE = [
   "#38bdf8",
@@ -81,6 +81,8 @@ class PassableHvacCard extends LitElement {
       _savingOutageSettings: { state: true },
       _outageSettingsError: { state: true },
       _wsOutageData: { state: true },
+      _openEntityPickerKey: { state: true },
+      _entityPickerSearch: { state: true },
     };
   }
 
@@ -114,6 +116,8 @@ class PassableHvacCard extends LitElement {
     this._savingOutageSettings = false;
     this._outageSettingsError = null;
     this._wsOutageData = null;
+    this._openEntityPickerKey = null;
+    this._entityPickerSearch = "";
     this._lastHvacControlsTab = null;
     this._statsInFlight = new Set();
     this._cardId = `phc-${Math.random().toString(36).substr(2, 9)}`;
@@ -797,6 +801,8 @@ class PassableHvacCard extends LitElement {
     this._editingOutageSettings = false;
     this._outageSettingsDraft = null;
     this._outageSettingsError = null;
+    this._openEntityPickerKey = null;
+    this._entityPickerSearch = "";
     this._hvacModal = { unitKey, type: this._activeHvacTab };
     this._lockBackgroundScroll();
     if (this._activeHvacTab === "advisor") {
@@ -816,6 +822,8 @@ class PassableHvacCard extends LitElement {
     this._editingOutageSettings = false;
     this._outageSettingsDraft = null;
     this._outageSettingsError = null;
+    this._openEntityPickerKey = null;
+    this._entityPickerSearch = "";
     if (this._hvacModal) {
       this._hvacModal.type = tabName;
       if (tabName === "advisor") {
@@ -933,6 +941,8 @@ class PassableHvacCard extends LitElement {
       this._editingOutageSettings = false;
       this._outageSettingsDraft = null;
       this._outageSettingsError = null;
+      this._openEntityPickerKey = null;
+      this._entityPickerSearch = "";
       this._detachOverlayScrollGuard();
       this._unlockBackgroundScroll();
       this.requestUpdate();
@@ -4599,6 +4609,8 @@ class PassableHvacCard extends LitElement {
     };
     this._editingOutageSettings = true;
     this._outageSettingsError = null;
+    this._openEntityPickerKey = null;
+    this._entityPickerSearch = "";
     this.requestUpdate();
   }
 
@@ -4606,6 +4618,8 @@ class PassableHvacCard extends LitElement {
     this._editingOutageSettings = false;
     this._outageSettingsDraft = null;
     this._outageSettingsError = null;
+    this._openEntityPickerKey = null;
+    this._entityPickerSearch = "";
     this.requestUpdate();
   }
 
@@ -4746,6 +4760,118 @@ class PassableHvacCard extends LitElement {
     `;
   }
 
+  _renderOutageEntityPicker({
+    pickerKey,
+    label,
+    helpText = "",
+    value = "",
+    onChange,
+    domains = null,
+    placeholder = "Select entity...",
+  }) {
+    const isOpen = this._openEntityPickerKey === pickerKey;
+    const states = this.hass?.states || {};
+    const selectedId = value ? String(value).trim() : "";
+    const query = isOpen ? String(this._entityPickerSearch || "").trim().toLowerCase() : "";
+    const allEntities = Object.values(states)
+      .filter((st) => {
+        if (!st?.entity_id) return false;
+        const dom = st.entity_id.split(".")[0];
+        if (domains && domains.length && !domains.includes(dom)) return false;
+        if (!query) return true;
+        const fname = String(st.attributes?.friendly_name || "").toLowerCase();
+        return st.entity_id.toLowerCase().includes(query) || fname.includes(query);
+      })
+      .sort((a, b) => {
+        const an = String(a.attributes?.friendly_name || a.entity_id).toLowerCase();
+        const bn = String(b.attributes?.friendly_name || b.entity_id).toLowerCase();
+        return an.localeCompare(bn);
+      });
+
+    return html`
+      <div class="outage-picker-field" @click=${(ev) => ev.stopPropagation()}>
+        <span class="control-label">${label}</span>
+        ${helpText ? html`<span class="outage-help-text">${helpText}</span>` : ""}
+        <div class="entity-picker-box">
+          ${selectedId
+            ? html`
+                <div class="entity-chip-wrap">
+                  <span class="entity-chip" title=${selectedId}>
+                    <span class="entity-chip-name">${states[selectedId]?.attributes?.friendly_name || selectedId}</span>
+                    <button
+                      type="button"
+                      class="entity-chip-remove"
+                      @click=${(ev) => {
+                        ev.stopPropagation();
+                        onChange("");
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+              `
+            : ""}
+
+          <button
+            type="button"
+            class="entity-picker-trigger"
+            @click=${(ev) => {
+              ev.stopPropagation();
+              this._entityPickerSearch = "";
+              this._openEntityPickerKey = isOpen ? null : pickerKey;
+            }}
+          >
+            <span>${selectedId ? "Change entity..." : placeholder}</span>
+            <ha-icon icon=${isOpen ? "mdi:chevron-up" : "mdi:chevron-down"} style="--mdc-icon-size:16px;"></ha-icon>
+          </button>
+
+          ${isOpen
+            ? html`
+                <div class="entity-picker-dropdown" @click=${(ev) => ev.stopPropagation()}>
+                  <input
+                    type="text"
+                    class="entity-picker-search"
+                    placeholder="Search entities by name or ID..."
+                    .value=${this._entityPickerSearch || ""}
+                    @input=${(ev) => {
+                      this._entityPickerSearch = ev.target.value;
+                    }}
+                    @click=${(ev) => ev.stopPropagation()}
+                  />
+                  <div class="entity-picker-list thin-scroll">
+                    ${allEntities.length === 0
+                      ? html`<div class="entity-picker-empty">No matching entities found</div>`
+                      : allEntities.slice(0, 80).map((st) => {
+                          const isPicked = selectedId === st.entity_id;
+                          return html`
+                            <button
+                              type="button"
+                              class="entity-picker-option ${isPicked ? "picked" : ""}"
+                              @click=${(ev) => {
+                                ev.stopPropagation();
+                                onChange(st.entity_id);
+                                this._openEntityPickerKey = null;
+                                this._entityPickerSearch = "";
+                              }}
+                            >
+                              <span style="text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                <strong>${st.attributes?.friendly_name || st.entity_id}</strong>
+                                <span style="opacity:0.65;font-size:10.5px;margin-left:5px;">${st.entity_id}</span>
+                              </span>
+                              <span style="font-size:10.5px;opacity:0.75;flex-shrink:0;">${isPicked ? "✓" : st.state}</span>
+                            </button>
+                          `;
+                        })}
+                  </div>
+                </div>
+              `
+            : ""}
+        </div>
+      </div>
+    `;
+  }
+
   _renderOutageSettingsView(unitKey) {
     const d = this._outageSettingsDraft || {};
     const o = this._getGridOutageState();
@@ -4827,24 +4953,24 @@ class PassableHvacCard extends LitElement {
         ${renderToggleRow("Enable Grid Outage Saver", "outage_enabled", "Automatically enforces 3-tier HVAC battery conservation when grid power goes offline.")}
         ${renderToggleRow("Pause Circulation Fans on Outage", "pause_circulation_on_outage", "Stops attic/basement convective fans during outages to conserve battery.")}
         ${renderToggleRow("Suppress Setpoint Overshoot", "outage_suppress_overshoot", "Prevents +2°F / -1°F overshoot while running on battery backup.")}
-        <div class="outage-text-row">
-          <label class="control-label">Power Grid Status Entity</label>
-          <input
-            type="text"
-            class="outage-text-input"
-            .value=${String(d.power_grid_entity || "")}
-            @input=${(ev) => this._setOutageDraftField("power_grid_entity", ev.target.value)}
-          />
-        </div>
-        <div class="outage-text-row">
-          <label class="control-label">Battery SoC Entity</label>
-          <input
-            type="text"
-            class="outage-text-input"
-            .value=${String(d.outage_battery_soc_entity || "")}
-            @input=${(ev) => this._setOutageDraftField("outage_battery_soc_entity", ev.target.value)}
-          />
-        </div>
+        ${this._renderOutageEntityPicker({
+          pickerKey: "power_grid_entity",
+          label: "Power Grid Status Entity",
+          helpText: "Binary sensor or sensor that reports off/offline/islanded during a grid outage.",
+          value: d.power_grid_entity || "",
+          onChange: (val) => this._setOutageDraftField("power_grid_entity", val),
+          domains: ["binary_sensor", "sensor"],
+          placeholder: "Select power grid status sensor...",
+        })}
+        ${this._renderOutageEntityPicker({
+          pickerKey: "outage_battery_soc_entity",
+          label: "Battery SoC Entity",
+          helpText: "Percentage sensor reporting home battery state of charge.",
+          value: d.outage_battery_soc_entity || "",
+          onChange: (val) => this._setOutageDraftField("outage_battery_soc_entity", val),
+          domains: ["sensor"],
+          placeholder: "Select battery SoC sensor...",
+        })}
       </div>
 
       <div class="passable-section-card">
@@ -9153,6 +9279,64 @@ class PassableHvacCard extends LitElement {
         background: var(--md-sys-color-surface-container, rgba(128, 128, 128, 0.08));
         color: var(--md-sys-color-on-surface, var(--primary-text-color));
         border: 1px solid var(--md-sys-color-outline-variant, var(--divider-color));
+      }
+      .outage-picker-field { display: flex; flex-direction: column; gap: 5px; padding: 6px 0; }
+      .entity-picker-box { display: flex; flex-direction: column; gap: 6px; }
+      .entity-chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+      .entity-chip {
+        display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px;
+        border-radius: var(--m3-radius-full, 9999px);
+        background: var(--m3-primary-container, var(--md-sys-color-primary-container, rgba(3, 169, 244, 0.16)));
+        border: 1px solid color-mix(in srgb, var(--m3-primary, var(--primary-color)) 30%, transparent);
+        font-size: 11.5px;
+        color: var(--m3-on-primary-container, var(--md-sys-color-on-primary-container, var(--primary-text-color)));
+        max-width: 100%;
+      }
+      .entity-chip-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .entity-chip-remove {
+        border: none; background: transparent;
+        color: var(--m3-on-surface-variant, var(--secondary-text-color));
+        cursor: pointer; padding: 2px 5px; border-radius: var(--m3-radius-full, 9999px);
+        font-size: 12px; font-weight: 700;
+      }
+      .entity-picker-trigger {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 8px 10px; min-height: 36px;
+        border-radius: var(--m3-radius-sm, 10px);
+        border: 1px dashed var(--m3-outline-variant, var(--md-sys-color-outline-variant, var(--divider-color)));
+        background: var(--m3-surface-high, var(--md-sys-color-surface-container-high, rgba(128, 128, 128, 0.08)));
+        color: var(--m3-on-surface-variant, var(--secondary-text-color));
+        font-family: inherit; font-size: 12px; cursor: pointer;
+      }
+      .entity-picker-dropdown {
+        display: flex; flex-direction: column; gap: 6px; padding: 8px;
+        border-radius: var(--m3-radius-md, 14px);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant, var(--divider-color)) 70%, transparent);
+        background: var(--m3-surface-highest, var(--md-sys-color-surface-container-highest, rgba(128, 128, 128, 0.14)));
+      }
+      .entity-picker-search {
+        width: 100%; box-sizing: border-box; padding: 7px 9px;
+        border-radius: var(--m3-radius-sm, 10px);
+        border: 1px solid color-mix(in srgb, var(--m3-outline-variant, var(--divider-color)) 65%, transparent);
+        background: var(--m3-surface, var(--md-sys-color-surface-container, var(--card-background-color)));
+        color: var(--m3-on-surface, var(--primary-text-color));
+        font-family: inherit; font-size: 12px;
+      }
+      .entity-picker-list { max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+      .entity-picker-option {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 6px 8px; border-radius: var(--m3-radius-sm, 10px);
+        border: none; background: transparent;
+        color: var(--m3-on-surface, var(--primary-text-color));
+        font-family: inherit; text-align: left; cursor: pointer;
+      }
+      .entity-picker-option:hover,
+      .entity-picker-option.picked {
+        background: var(--m3-primary-container, var(--md-sys-color-primary-container, rgba(3, 169, 244, 0.16)));
+      }
+      .entity-picker-empty {
+        padding: 10px; text-align: center; font-size: 11.5px;
+        color: var(--m3-on-surface-variant, var(--secondary-text-color));
       }
       .slider-track {
         position: relative;
